@@ -35,6 +35,15 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Cache the Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/cargo-target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: music-server-v5.0.0-v1
+
       - name: Install build and runtime libraries
         run: |
           sudo apt-get update -qq
@@ -54,9 +63,10 @@ jobs:
           source "$HOME/.cargo/env"
           git clone --depth 1 --branch v5.0.0 https://github.com/timoncool/YuE2-Studio.git /tmp/upstream
           cd /tmp/upstream
+          export CARGO_TARGET_DIR=/tmp/cargo-target
           RUSTUP_TOOLCHAIN=stable CARGO_BUILD_JOBS=4 cargo build --release -p music-server
           mkdir -p /tmp/bundle/yue2-cpp
-          cp target/release/music-server /tmp/bundle/music-server
+          cp /tmp/cargo-target/release/music-server /tmp/bundle/music-server
           # The engine is not exercised on a CPU runner; the notebook only requires
           # the engine path to exist beside the service.
           printf '#!/bin/sh\nexit 0\n' > /tmp/bundle/yue2-cpp/yue-server

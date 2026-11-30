@@ -11,7 +11,7 @@ Usage:
 """
 import argparse
 import ast
-import http.client
+from http.client import HTTPConnection
 import json
 import re
 import shutil
@@ -42,8 +42,8 @@ def extract_launch_studio():
     raise SystemExit("FAIL: the notebook has no launch_studio() definition")
 
 
-def http(port, path, host=None, origin=None, headers=None, method="GET", body=None):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
+def local(port, path, host=None, origin=None, headers=None, method="GET", body=None):
+    connection = HTTPConnection("127.0.0.1", port, timeout=120)
     sent = {"Accept": "*/*"}
     sent.update(headers or {})
     if host:
@@ -162,38 +162,38 @@ def main():
                     str(Path(node).parent), work)
     try:
         origin = f"https://{PUBLIC_HOST}"
-        status, page = http(3791, "/", host=PUBLIC_HOST)
+        status, page = local(3791, "/", host=PUBLIC_HOST)
         expect("dev server answers the tunnel Host header", status == 200, f"(HTTP {status})")
         expect("the page is not a Vite host-check refusal", b"Blocked request" not in page,
                page[:300].decode("utf-8", "replace"))
         expect("the page is the Studio shell", b"<div id=\"root\"" in page)
 
-        status, payload = http(3791, "/v1/capabilities", host=PUBLIC_HOST, origin=origin)
+        status, payload = local(3791, "/v1/capabilities", host=PUBLIC_HOST, origin=origin)
         expect("proxied /v1/capabilities with the page Origin", status == 200,
                f"(HTTP {status}: {payload[:400]})")
         expect("capabilities are JSON", payload.startswith(b"{"),
                payload[:200].decode("utf-8", "replace"))
 
-        status, payload = http(3791, "/setup/status", host=PUBLIC_HOST, origin=origin)
+        status, payload = local(3791, "/setup/status", host=PUBLIC_HOST, origin=origin)
         expect("proxied /setup/status with the page Origin", status == 200,
                f"(HTTP {status}: {payload[:400]})")
 
-        status, payload = http(3791, "/engine/options", host=PUBLIC_HOST, origin=origin)
+        status, payload = local(3791, "/engine/options", host=PUBLIC_HOST, origin=origin)
         expect("proxied /engine/options with the page Origin", status == 200,
                f"(HTTP {status}: {payload[:400]})")
 
-        status, payload = http(8791, "/v1/capabilities",
+        status, payload = local(8791, "/v1/capabilities",
                                headers={"X-Forwarded-For": "203.0.113.7"})
         expect("the service refuses a forwarded call without the key", status == 401,
                f"(HTTP {status}: {payload[:300]})")
 
-        status, payload = http(8791, "/v1/capabilities",
+        status, payload = local(8791, "/v1/capabilities",
                                headers={"X-Forwarded-For": "203.0.113.7",
                                         "Authorization": f"Bearer {studio['key']}"})
         expect("the service accepts the forwarded call with the key", status == 200,
                f"(HTTP {status}: {payload[:300]})")
 
-        status, payload = http(8791, "/v1/capabilities", origin="https://evil.example")
+        status, payload = local(8791, "/v1/capabilities", origin="https://evil.example")
         expect("the service refuses another site's page", status == 403,
                f"(HTTP {status}: {payload[:300]})")
 
