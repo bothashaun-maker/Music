@@ -1,0 +1,99 @@
+name: YuE2 Studio UI lab
+
+# Cloud test bench for YuE2_Studio_Cloudflare.ipynb. It builds the Studio's own
+# Rust service from the pinned upstream tag, then runs the notebook's shipped
+# launch_studio() against that bundle and checks what a browser goes through
+# behind the Cloudflare tunnel: the public Host header, the page Origin, the
+# Vite proxy and the per-session access key. No GPU and no inference: a CPU
+# runner can prove the launch path, and a real quick tunnel proves the public
+# route when Cloudflare hands one out.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "YuE2_Studio_Cloudflare.ipynb"
+      - "tests/studio_ui_lab.py"
+      - ".github/workflows/yue2-studio-ui-lab.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  studio-ui:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache the Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/cargo-target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: music-server-v5.0.0-v1
+
+      - name: Install build and runtime libraries
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            build-essential pkg-config cmake ninja-build nasm autoconf automake \
+            libtool curl ca-certificates git unzip xz-utils libssl-dev \
+            libasound2-dev libvulkan1 libgtk-3-dev libayatana-appindicator3-dev ffmpeg
+
+      - name: Install Rust
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build the Studio service from the pinned tag
+        run: |
+          set -euo pipefail
+          source "$HOME/.cargo/env"
+          git clone --depth 1 --branch v5.0.0 https://github.com/timoncool/YuE2-Studio.git /tmp/upstream
+          cd /tmp/upstream
+          export CARGO_TARGET_DIR=/tmp/cargo-target
+          RUSTUP_TOOLCHAIN=stable CARGO_BUILD_JOBS=4 cargo build --release -p music-server
+          mkdir -p /tmp/bundle/yue2-cpp
+          cp /tmp/cargo-target/release/music-server /tmp/bundle/music-server
+          # The engine is not exercised on a CPU runner; the notebook only requires
+          # the engine path to exist beside the service.
+          printf '#!/bin/sh\nexit 0\n' > /tmp/bundle/yue2-cpp/yue-server
+          chmod +x /tmp/bundle/music-server /tmp/bundle/yue2-cpp/yue-server
+          ls -l /tmp/bundle /tmp/bundle/yue2-cpp
+
+      - name: Download the pinned cloudflared
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-linux-amd64
+          echo "053b80b0a23031a038fdbf3c073f59f82b8f1f152aa67971d7383ffafc0dbab0  /tmp/cloudflared" | sha256sum -c -
+          chmod +x /tmp/cloudflared
+          /tmp/cloudflared --version
+
+      - name: Run the notebook's Studio launch path
+        run: |
+          set -o pipefail
+          python3 -u tests/studio_ui_lab.py --bundle /tmp/bundle --work /tmp/lab --cloudflared /tmp/cloudflared 2>&1 | tee /tmp/lab.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-ui-lab-logs
+          path: |
+            /tmp/lab.log
+            /tmp/lab/music-server.log
+            /tmp/lab/studio-ui.log
+            /tmp/lab/cloudflared.log
+          if-no-files-found: ignore
