@@ -131,6 +131,10 @@ def check_public_tunnel(port, cloudflared, work):
         status, payload = fetch(url + "/setup/status")
         expect("public /setup/status is accepted", status == 200,
                f"(HTTP {status}: {payload[:400]})")
+        status, payload = fetch(url + "/health")
+        expect("public /health answers the probe the UI calls liveness",
+               status == 200 and b'"status"' in payload,
+               f"(HTTP {status}: {payload[:400]})")
     finally:
         log.terminate()
         try:
