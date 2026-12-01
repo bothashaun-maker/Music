@@ -157,6 +157,15 @@ def main():
                  "urllib": __import__("urllib.request")}
     exec(compile(extract_launch_studio(), "<launch_studio>", "exec"), namespace)
     launch = namespace["launch_studio"]
+    # Kaggle unzips the runtime dataset with Python's zipfile, which drops the
+    # Unix permission bits, so the binaries land as mode 0644 and Popen raises
+    # PermissionError. Reproduce that here: the lab must fail unless
+    # launch_studio restores the executable bit itself.
+    for relative in ("music-server", "yue2-cpp/yue-server"):
+        binary = bundle / relative
+        if binary.is_file():
+            binary.chmod(0o644)
+            print(f"Stripped the executable bit from {binary}", flush=True)
     print("Starting the Studio exactly as the notebook does...", flush=True)
     studio = launch(bundle, work / "YuE2-Studio", work / "data", work / "shared",
                     str(Path(node).parent), work)
